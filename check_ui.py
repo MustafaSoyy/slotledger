@@ -1,0 +1,30 @@
+from playwright.sync_api import sync_playwright
+from studio import studio
+from threading import Thread
+from tempfile import TemporaryDirectory
+with TemporaryDirectory() as folder, studio(folder+'/temp.db',0) as server, sync_playwright() as pw:
+    Thread(target=server.serve_forever,daemon=True).start()
+    browser=pw.chromium.launch(channel='chrome')
+    p=browser.new_page(viewport={'width':1280,'height':860})
+    p.set_default_timeout(3000)
+    p.goto('http://127.0.0.1:'+str(server.server_port))
+    p.wait_for_load_state('networkidle')
+    p.fill('[name=user]','demo')
+    p.fill('[name=password]','testing-only')
+    p.click('[value=register]')
+    p.fill('[name=start]','2027-06-24T10:00')
+    p.click('#booking button')
+    p.wait_for_selector('text=Booking confirmed.')
+    p.screenshot(path="preview.png")
+    p.click('#booking button')
+    p.wait_for_selector('text=Slot occupied')
+    p.set_viewport_size({'width':375,'height':812})
+    assert p.evaluate('document.documentElement.scrollWidth<=375')
+    p.on('dialog', lambda dialog: dialog.accept())
+    p.click('article button')
+    p.wait_for_selector('text=Booking cancelled.')
+    p.click('#logout')
+    p.wait_for_selector('#access')
+    print('PASS')
+    browser.close()
+    server.shutdown()

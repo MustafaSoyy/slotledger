@@ -2,7 +2,15 @@
 
 Can two people book the same lab at once? This local HTTP service makes availability checks and writes one SQLite transaction. The [integration suite](test_ledger.py) races eight clients against one time slot and checks both the HTTP responses and the final schedule.
 
-## Run locally
+## Studio · account dashboard
+
+Run `python studio.py` with Python 3.12+ and open **http://127.0.0.1:8081**. Create a disposable demo account, choose a lab and reserve a time. Open a private window with a second account and try the same slot. Only the first account can cancel it. Once released, the second can book it.
+
+Studio uses a separate `studio.db`, salted scrypt password hashes and one-hour HTTP-only sessions. It scopes retry keys to each user and commits ownership in the same transaction as the booking. The shared schedule hides other account names. Use only locally with demo data. There is no TLS, recovery process or rate limiting.
+
+Run `python -m unittest -v` for the API and account suites. The optional [browser check](check_ui.py) requires Google Chrome and Python Playwright. Run `python check_ui.py` to exercise registration, reservation, a conflicting request, cancellation and sign-out against a temporary database.
+
+## Standalone API · no accounts
 
 Python 3.12+, standard library only. Run `python -m unittest -v` and then `python ledger.py`. In another terminal:
 
@@ -21,4 +29,4 @@ On a fresh database the first request returns 201 and `{"id":1}`. Before deletin
 - Room names and keys accept 1–64 ASCII letters, digits, underscores or hyphens. Times are nonnegative integer Unix seconds. The end is exclusive so adjacent bookings are valid.
 - BEGIN IMMEDIATE serializes writers before checking overlaps. An index covers active intervals. This trades write throughput for a simple invariant on a single machine.
 - Only successful reservations consume keys. A reused key with a different payload returns 409. Storage failures return 503.
-- Local demo only. No accounts or authorization. Anyone with access can cancel a booking. The database retains cancelled records and GET is unpaginated.
+- Standalone API only. No accounts or authorization. Anyone with access can cancel a booking. The database retains cancelled records and GET is unpaginated.
