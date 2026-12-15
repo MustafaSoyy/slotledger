@@ -1,0 +1,98 @@
+"""Local booking service. Each request owns one SQLite connection."""
+import json
+import re
+import sqlite3
+from contextlib import closing
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS bookings (
+    id INTEGER PRIMARY KEY,
+    token TEXT UNIQUE NOT NULL,
+    room TEXT NOT NULL,
+    start INTEGER NOT NULL,
+    end INTEGER NOT NULL CHECK(end > start),
+    cancelled INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS active ON bookings(room, start, end) WHERE cancelled=0;
+"""
+
+
+def valid_name(value):
+    return isinstance(value, str) and re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", value)
+
+
+def reserve(db, token, data):
+    if not valid_name(token) or not isinstance(data, dict) or set(data) != {"room", "start", "end"}:
+        return 400, {"error": "Expected Idempotency-Key and room, start, end"}
+    room, start, end = data["room"], data["start"], data["end"]
+    if not valid_name(room) or not all(type(t) is int for t in (start, end)) or not 0 <= start < end < 2**63:
+        return 400, {"error": "Invalid room or Unix second range"}
+
+    # Take the write lock before reading so two clients cannot both see a free slot.
+    db.execute("BEGIN IMMEDIATE")
+    prior = db.execute("SELECT id, room, start, end FROM bookings WHERE token=?", (token,)).fetchone()
+    if prior:
+        if prior[1:] != (room, start, end):
+            return 409, {"error": "Key reused with different booking"}
+        return 200, {"id": prior[0]}
+    if db.execute("""SELECT 1 FROM bookings
+                     WHERE cancelled=0 AND room=? AND start < ? AND end > ?""",
+                  (room, end, start)).fetchone():
+        return 409, {"error": "Slot occupied"}
+    row = db.execute("INSERT INTO bookings(token,room,start,end) VALUES(?,?,?,?)",
+                     (token, room, start, end))
+    return 201, {"id": row.lastrowid}
+
+
+class Handler(BaseHTTPRequestHandler):
+    def dispatch(self, db):
+        if self.path == "/bookings":
+            if self.command == "GET":
+                rows = db.execute("""SELECT id,room,start,end FROM bookings
+                                     WHERE cancelled=0 ORDER BY start,id""")
+                return 200, [dict(zip(("id", "room", "start", "end"), row)) for row in rows]
+            if self.command == "POST":
+                if self.headers.get_content_type() != "application/json":
+                    return 415, {"error": "Expected application/json"}
+                size = int(self.headers.get("Content-Length", 0))
+                if not 0 < size <= 4096:
+                    return 400, {"error": "Expected 1–4096 bytes"}
+                data = json.loads(self.rfile.read(size))
+                return reserve(db, self.headers.get("Idempotency-Key"), data)
+        match = re.fullmatch(r"/bookings/([1-9][0-9]{0,18})", self.path)
+        if match and self.command == "DELETE":
+            row = db.execute("UPDATE bookings SET cancelled=1 WHERE id=?", match.groups())
+            if row.rowcount:
+                return 200, {"cancelled": True}
+        return 404, {"error": "Unknown resource"}
+
+    def respond(self):
+        try:
+            with closing(sqlite3.connect(self.server.database)) as db, db:
+                status, body = self.dispatch(db)
+        except (ValueError, RecursionError):
+            status, body = 400, {"error": "Malformed request"}
+        except sqlite3.OperationalError:
+            status, body = 503, {"error": "Storage unavailable"}
+        payload = json.dumps(body).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
+    do_GET = do_POST = do_DELETE = respond
+
+
+def server(path="ledger.db", port=8080):
+    with closing(sqlite3.connect(path)) as db:
+        db.executescript(SCHEMA)
+    httpd = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    httpd.database = path
+    return httpd
+
+
+if __name__ == "__main__":
+    with server() as app:
+        app.serve_forever()

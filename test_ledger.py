@@ -1,0 +1,65 @@
+import json
+import tempfile
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from http.client import HTTPConnection
+from threading import Barrier, Thread
+
+from ledger import server
+
+
+class BookingTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        app = server(folder.name + "/test.db", 0)
+        self.port = app.server_port
+        Thread(target=app.serve_forever, args=(0.02,), daemon=True).start()
+        self.addCleanup(app.server_close)
+        self.addCleanup(app.shutdown)
+
+    def request(self, key="a", start=10, end=20, room="Lab", method="POST", suffix=""):
+        client = HTTPConnection("127.0.0.1", self.port, timeout=10)
+        try:
+            data = json.dumps(dict(room=room, start=start, end=end))
+            client.request(method, "/bookings" + suffix, data,
+                           {"Content-Type": "application/json", "Idempotency-Key": key})
+            result = client.getresponse()
+            return result.status, json.loads(result.read())
+        finally:
+            client.close()
+
+    def test_race(self):
+        gate = Barrier(8)
+
+        def attempt(i):
+            gate.wait()
+            return self.request(str(i))[0]
+
+        with ThreadPoolExecutor(8) as pool:
+            self.assertEqual(sorted(pool.map(attempt, range(8))), [201] + [409] * 7)
+        self.assertEqual(len(self.request(method="GET")[1]), 1)
+
+    def test_retry(self):
+        self.assertEqual(self.request(), (201, {"id": 1}))
+        self.assertEqual(self.request(), (200, {"id": 1}))
+        self.assertEqual(self.request(end=30)[0], 409)
+
+    def test_boundaries(self):
+        self.request()
+        for a, b in [(0, 11), (12, 14), (0, 25), (19, 25)]:
+            self.assertEqual(self.request("b", a, b)[0], 409)
+        self.assertEqual(self.request("b", 20, 25)[0], 201)
+        self.assertEqual(self.request("c", room="Gym")[0], 201)
+
+    def test_cancel_and_rebook(self):
+        self.request()
+        self.assertEqual(self.request(method="DELETE", suffix="/1")[0], 200)
+        self.assertEqual(self.request()[0], 200)
+        self.assertEqual(self.request(method="GET")[1], [])
+        self.assertEqual(self.request("b")[0], 201)
+
+    def test_bad_input(self):
+        for start in (True, None, -1, 20, 22, "10"):
+            self.assertEqual(self.request(start=start)[0], 400)
+        self.assertEqual(self.request("")[0], 400)
