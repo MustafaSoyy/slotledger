@@ -77,3 +77,20 @@ class BookingTests(unittest.TestCase):
             client.close()
         self.assertEqual(self.request(method="GET")[1], [])
         self.assertEqual(self.request(key="duplicate")[0], 201)
+
+    def test_nonlocal_host_and_origin_are_rejected(self):
+        for headers in ({"Host": "external.example"},
+                        {"Origin": "https://external.example"}):
+            with self.subTest(headers=headers):
+                client = HTTPConnection("127.0.0.1", self.port, timeout=10)
+                try:
+                    client.request("POST", "/bookings",
+                                   '{"room":"Lab","start":10,"end":20}',
+                                   {"Content-Type": "application/json", "Idempotency-Key": "blocked", **headers})
+                    response = client.getresponse()
+                    self.assertEqual(response.status, 403)
+                    response.read()
+                finally:
+                    client.close()
+        self.assertEqual(self.request(method="GET")[1], [])
+        self.assertEqual(self.request(key="blocked")[0], 201)
