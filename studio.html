@@ -25,6 +25,10 @@ article{border-top:1px solid #dce1ed;padding:16px 0;overflow-wrap:anywhere}
 article button{margin-top:10px}
 p,small{color:#53627e}
 @media(max-width:760px){#board:not([hidden]){grid-template-columns:1fr}}
+#find{margin-top:10px}
+#opening:not(:empty){margin-top:16px;background:#e8f7f0;color:#11523c;padding:14px;border-radius:12px}
+#opening button{display:block;margin-top:10px;background:#126747}
+#identity{overflow-wrap:anywhere}
 </style>
 <header><strong>▤ SlotLedger</strong><button id="logout" hidden class="secondary">Sign out</button></header>
 <main>
@@ -45,6 +49,8 @@ p,small{color:#53627e}
 <label>Start<input name="start" type="datetime-local" required></label>
 <label>Duration<select name="minutes"><option value="30">30 minutes</option><option value="60" selected>1 hour</option><option value="90">90 minutes</option></select></label>
 <button>Reserve</button>
+<button id="find" type="button" class="secondary">Find next opening</button>
+<div id="opening" role="status"></div>
 </form>
 <section><h2>Schedule</h2><small id="identity"></small><div id="list"></div><button class="secondary" id="refresh">Refresh</button></section>
 </div>
@@ -56,7 +62,7 @@ const tell = message => get('status').textContent = message
 function showBoard(active) {
   access.hidden = active
   get('board').hidden = get('logout').hidden = !active
-  if (!active) list.replaceChildren()
+  if (!active) { list.replaceChildren(); clearOpening() }
 }
 async function api(path, method='GET', body, key) {
   const headers = {'X-Studio':'1','Content-Type':'application/json'}
@@ -77,6 +83,7 @@ function action(fn) {
 const date = seconds => new Date(seconds*1000).toLocaleString([], {dateStyle:'medium',timeStyle:'short'})
 async function refresh() {
   const {name,items} = await api('/bookings')
+  clearOpening()
   showBoard(true)
   get('identity').textContent = name+' · '+items.length+' active'
   list.replaceChildren()
@@ -110,7 +117,37 @@ access.onsubmit = action(async event => {
   retry = null
   await refresh()
 })
-booking.oninput = () => retry = null
+let revision = 0
+function clearOpening() {
+  revision++
+  get('opening').replaceChildren()
+}
+booking.oninput = () => { retry = null; clearOpening() }
+get('find').onclick = action(async () => {
+  clearOpening()
+  if (!booking.reportValidity()) return
+  const version = revision
+  const fields = new FormData(booking)
+  const start = new Date(fields.get('start')).getTime()/1000
+  const slot = await api('/availability','POST',{
+    room:fields.get('room'),start,minutes:Number(fields.get('minutes'))
+  })
+  if (version !== revision) return
+  const panel = get('opening')
+  panel.textContent = slot.room+' · '+date(slot.start)+' – '+date(slot.end)+'. Not held.'
+  const use = document.createElement('button')
+  use.type = 'button'
+  use.textContent = 'Use this time'
+  use.onclick = () => {
+    const d = new Date(slot.start*1000)
+    const local = new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16)
+    if (new Date(local).getTime() !== d.getTime()) return tell('Ambiguous local time. Choose a different start.')
+    booking.elements.namedItem('start').value = local
+    booking.oninput()
+    tell('Time selected. Press Reserve to confirm.')
+  }
+  panel.append(use)
+})
 booking.onsubmit = action(async () => {
   const fields = new FormData(booking)
   const start = new Date(fields.get('start')).getTime()/1000
