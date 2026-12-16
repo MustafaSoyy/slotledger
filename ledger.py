@@ -22,6 +22,16 @@ def valid_name(value):
     return isinstance(value, str) and re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", value)
 
 
+def unique_json_object(pairs):
+    """Reject duplicate keys rather than silently accepting the last value."""
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate JSON key")
+        result[key] = value
+    return result
+
+
 def reserve(db, token, data):
     if not valid_name(token) or not isinstance(data, dict) or set(data) != {"room", "start", "end"}:
         return 400, {"error": "Expected Idempotency-Key and room, start, end"}
@@ -58,7 +68,7 @@ class Handler(BaseHTTPRequestHandler):
                 size = int(self.headers.get("Content-Length", 0))
                 if not 0 < size <= 4096:
                     return 400, {"error": "Expected 1–4096 bytes"}
-                data = json.loads(self.rfile.read(size))
+                data = json.loads(self.rfile.read(size), object_pairs_hook=unique_json_object)
                 return reserve(db, self.headers.get("Idempotency-Key"), data)
         match = re.fullmatch(r"/bookings/([1-9][0-9]{0,18})", self.path)
         if match and self.command == "DELETE":
