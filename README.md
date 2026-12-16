@@ -6,6 +6,25 @@ The linked run passed 11 automated tests and the Chrome integration check. Combi
 
 Can two people book the same lab at once? This local HTTP service makes availability checks and writes one SQLite transaction. The [integration suite](test_ledger.py) races eight clients against one time slot and checks both the HTTP responses and the final schedule.
 
+## Try the opening finder
+
+In Studio, reserve Lab-A at 10:00 for an hour. Keep the original start time and choose **Find next opening**. On an otherwise empty schedule the result starts at 11:00. **Use this time** fills the form. Only **Reserve** writes a booking.
+
+```mermaid
+flowchart TD
+  A["Requested room, start and duration"] --> B["Scan active intervals by start time"]
+  B --> C{"Does the gap fit?"}
+  C -->|No| D["Advance to the occupied interval's end"]
+  D --> B
+  C -->|Yes or no intervals remain| E["Preview without a hold"]
+  E --> F["Reserve in a write transaction"]
+  F --> G{"Still available?"}
+  G -->|Yes| H["Commit booking"]
+  G -->|No| I["Return HTTP 409"]
+```
+
+The authenticated `POST /availability` endpoint accepts a room, Unix start second and duration in minutes (30, 60 or 90). Adjacent bookings are allowed. The scan uses constant extra memory and visits at most the remaining active intervals for that room. See [integration tests](test_studio.py).
+
 ## Studio · account dashboard
 
 Run `python studio.py` with Python 3.12+ and open **http://127.0.0.1:8081**. Create a disposable demo account, choose a lab and reserve a time. Open a private window with a second account and try the same slot. Only the first account can cancel it. Once released, the second can book it.
