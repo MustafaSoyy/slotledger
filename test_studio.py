@@ -56,3 +56,24 @@ class Accounts(unittest.TestCase):
         self.assertEqual(self.call('/login', body=data)[0], 200)
         data['password'] += 'x'
         self.assertEqual(self.call('/login', body=data)[0], 401)
+
+    def test_duplicate_json_keys_are_rejected(self):
+        def send(path, raw, cookie=""):
+            conn = HTTPConnection("127.0.0.1", self.port, timeout=5)
+            try:
+                conn.request("POST", path, raw, {
+                    "Content-Type": "application/json", "X-Studio": "1",
+                    "Cookie": cookie, "Idempotency-Key": "duplicate"
+                })
+                response = conn.getresponse()
+                response.read()
+                return response.status
+            finally:
+                conn.close()
+
+        self.assertEqual(send("/register", '{"name":"A","name":"B","password":"example-only"}'), 400)
+        self.assertEqual(self.call("/login", body=dict(name="B", password="example-only"))[0], 401)
+        cookie = self.register("A")
+        self.assertEqual(send("/bookings", '{"room":"Lab","room":"Gym","start":10,"end":20}', cookie), 400)
+        self.assertEqual(self.call("/bookings", cookie, method="GET")[2]["items"], [])
+        self.assertEqual(self.call("/bookings", cookie, dict(room="Lab", start=10, end=20))[0], 201)
