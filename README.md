@@ -1,5 +1,9 @@
 # SlotLedger
 
+[![Tests](https://github.com/MustafaSoyy/slotledger/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/MustafaSoyy/slotledger/actions/workflows/test.yml) · [Verified test and coverage report](https://github.com/MustafaSoyy/slotledger/actions/runs/49835679039)
+
+The linked run passed 11 automated tests and the Chrome integration check. Combined statement and branch coverage was 84%; the downloadable `coverage-report` contains XML and detailed HTML results.
+
 Can two people book the same lab at once? This local HTTP service makes availability checks and writes one SQLite transaction. The [integration suite](test_ledger.py) races eight clients against one time slot and checks both the HTTP responses and the final schedule.
 
 ## Studio · account dashboard
