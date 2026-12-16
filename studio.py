@@ -111,7 +111,7 @@ class Studio(Handler):
             return status, result
         match = re.fullmatch(r"/bookings/([1-9][0-9]{0,18})", self.path)
         if self.command == "DELETE" and match:
-            updated = db.execute("""UPDATE bookings SET cancelled=1 WHERE id=?
+            updated = db.execute("""UPDATE bookings SET cancelled=1 WHERE id=? AND cancelled=0
                 AND id IN (SELECT booking FROM owners WHERE name=?)""", (match[1], name))
             if updated.rowcount:
                 return 200, {"cancelled": True}
