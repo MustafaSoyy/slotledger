@@ -30,6 +30,29 @@ def digest(password, salt):
     return hashlib.scrypt(password.encode(), salt=salt, n=16384, r=8, p=1)
 
 
+def availability(db, data):
+    """Find the earliest fitting half-open interval without taking a hold."""
+    if set(data) != {"room", "start", "minutes"}:
+        return 400, {"error": "Expected room, start and minutes."}
+    room, start, minutes = data["room"], data["start"], data["minutes"]
+    if (room not in ("Lab-A", "Lab-B", "Lab-C") or type(start) is not int
+            or not 0 <= start < 253402300800 or type(minutes) is not int
+            or minutes not in (30, 60, 90)):
+        return 400, {"error": "Invalid room, time or duration."}
+    duration = minutes * 60
+    candidate = start
+    rows = db.execute("""SELECT start,end FROM bookings
+        WHERE room=? AND cancelled=0 AND end>? ORDER BY start,end""", (room, start))
+    for left, right in rows:
+        if candidate + duration <= left:
+            break
+        # Round up to the next minute the datetime-local input can represent.
+        candidate = max(candidate, (right + 59) // 60 * 60)
+    if candidate + duration >= 253402300800:
+        return 422, {"error": "No displayable time in this range."}
+    return 200, {"room": room, "start": candidate, "end": candidate + duration}
+
+
 class Studio(Handler):
     def do_GET(self):
         if self.path != "/":
@@ -92,6 +115,8 @@ class Studio(Handler):
         if not user:
             return 401, {"error": "Please sign in."}
         name = user[0]
+        if self.command == "POST" and self.path == "/availability":
+            return availability(db, data)
         if self.command == "POST" and self.path == "/logout":
             db.execute("DELETE FROM sessions WHERE id=?", (sid,))
             self.cookie = "sid=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict"
