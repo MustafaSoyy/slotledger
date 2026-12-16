@@ -57,6 +57,13 @@ def reserve(db, token, data):
 
 class Handler(BaseHTTPRequestHandler):
     def dispatch(self, db):
+        # Loopback binding alone does not prevent DNS-rebinding requests.
+        allowed_hosts = {f"127.0.0.1:{self.server.server_port}",
+                         f"localhost:{self.server.server_port}"}
+        host = self.headers.get("Host")
+        origin = self.headers.get("Origin")
+        if host not in allowed_hosts or (origin is not None and origin != "http://" + host):
+            return 403, {"error": "Expected a local request"}
         if self.path == "/bookings":
             if self.command == "GET":
                 rows = db.execute("""SELECT id,room,start,end FROM bookings
