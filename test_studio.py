@@ -42,6 +42,7 @@ class Accounts(unittest.TestCase):
         self.assertEqual(self.call('/bookings', b, slot)[0], 409)
         self.assertEqual(self.call('/bookings/1', b, method='DELETE')[0], 404)
         self.assertEqual(self.call('/bookings/1', a, method='DELETE')[0], 200)
+        self.assertEqual(self.call('/bookings/1', a, method='DELETE')[0], 404)
         self.assertEqual(self.call('/bookings', b, slot)[0], 201)
 
     def test_logout(self):
