@@ -63,3 +63,17 @@ class BookingTests(unittest.TestCase):
         for start in (True, None, -1, 20, 22, "10"):
             self.assertEqual(self.request(start=start)[0], 400)
         self.assertEqual(self.request("")[0], 400)
+
+    def test_duplicate_json_keys_do_not_create_booking(self):
+        client = HTTPConnection("127.0.0.1", self.port, timeout=10)
+        try:
+            client.request("POST", "/bookings",
+                           '{"room":"Lab","room":"Gym","start":10,"end":20}',
+                           {"Content-Type": "application/json", "Idempotency-Key": "duplicate"})
+            response = client.getresponse()
+            self.assertEqual(response.status, 400)
+            response.read()
+        finally:
+            client.close()
+        self.assertEqual(self.request(method="GET")[1], [])
+        self.assertEqual(self.request(key="duplicate")[0], 201)
