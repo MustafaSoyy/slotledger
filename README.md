@@ -30,3 +30,7 @@ On a fresh database the first request returns 201 and `{"id":1}`. Before deletin
 - BEGIN IMMEDIATE serializes writers before checking overlaps. An index covers active intervals. This trades write throughput for a simple invariant on a single machine.
 - Only successful reservations consume keys. A reused key with a different payload returns 409. Storage failures return 503.
 - Standalone API only. No accounts or authorization. Anyone with access can cancel a booking. The database retains cancelled records and GET is unpaginated.
+
+## Architecture
+
+[Read the architecture, design trade-offs and verification scenarios](docs/ARCHITECTURE.md).
