@@ -23,7 +23,7 @@ The standalone server and Studio use separate databases by default. Each HTTP re
 - `BEGIN IMMEDIATE` acquires the write lock before reading overlaps. The overlap predicate is `start < requested_end AND end > requested_start`. This serializes writers and avoids a check-then-insert race.
 - A unique token binds a successful reservation to its original payload. Studio hashes the account name and retry key together before invoking the shared reservation function.
 - Cancellation marks the record inactive instead of deleting it. Retried original keys still identify the original booking; a new key is required for rebooking.
-- The standalone JSON decoder now rejects duplicate object keys before attempting a transaction.
+- Both JSON decoders reject duplicate object keys before attempting a transaction.
 
 ## Verification
 
@@ -42,7 +42,7 @@ Run `python -m unittest -v` on Python 3.12+.
 
 ## Trade-offs and limitations
 
-SQLite is deliberately chosen for simplicity; concurrent writes are serialized. There is no distributed locking, unbounded GET responses are not paginated, and the demo should not be exposed to the internet. Studio has password hashing and local session checks, but no TLS, recovery or rate limiting. The standalone API does not authenticate users. Duplicate-key rejection currently applies to the standalone API, not Studio.
+SQLite is deliberately chosen for simplicity; concurrent writes are serialized. There is no distributed locking, unbounded GET responses are not paginated, and the demo should not be exposed to the internet. Studio has password hashing and local session checks, but no TLS, recovery or rate limiting. The standalone API does not authenticate users. Both HTTP interfaces reject duplicate JSON keys before invoking the booking engine.
 
 ## Review questions
 

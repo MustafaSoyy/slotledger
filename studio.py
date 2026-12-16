@@ -10,7 +10,7 @@ import json
 import re
 import time
 
-from ledger import Handler, SCHEMA, ThreadingHTTPServer, reserve, valid_name
+from ledger import Handler, SCHEMA, ThreadingHTTPServer, reserve, valid_name, unique_json_object
 
 PAGE = Path(__file__).with_name("studio.html")
 TABLES = """
@@ -78,7 +78,7 @@ class Studio(Handler):
             size = int(self.headers.get("Content-Length", 0))
             if not 0 < size <= 4096 or self.headers.get_content_type() != "application/json":
                 return 400, {"error": "Expected a small JSON object."}
-            data = json.loads(self.rfile.read(size))
+            data = json.loads(self.rfile.read(size), object_pairs_hook=unique_json_object)
             if not isinstance(data, dict):
                 return 400, {"error": "Expected an object."}
             if self.path in ("/register", "/login"):
