@@ -56,6 +56,8 @@ def reserve(db, token, data):
 
 
 class Handler(BaseHTTPRequestHandler):
+    timeout = 10  # Bound idle reads from local clients.
+
     def dispatch(self, db):
         # Loopback binding alone does not prevent DNS-rebinding requests.
         allowed_hosts = {f"127.0.0.1:{self.server.server_port}",
@@ -72,10 +74,16 @@ class Handler(BaseHTTPRequestHandler):
             if self.command == "POST":
                 if self.headers.get_content_type() != "application/json":
                     return 415, {"error": "Expected application/json"}
-                size = int(self.headers.get("Content-Length", 0))
+                lengths = self.headers.get_all("Content-Length", [])
+                if self.headers.get("Transfer-Encoding") is not None or len(lengths) != 1 or not re.fullmatch(r"[0-9]{1,4}", lengths[0]):
+                    return 400, {"error": "Expected one valid Content-Length and no Transfer-Encoding"}
+                size = int(lengths[0])
                 if not 0 < size <= 4096:
                     return 400, {"error": "Expected 1–4096 bytes"}
-                data = json.loads(self.rfile.read(size), object_pairs_hook=unique_json_object)
+                raw = self.rfile.read(size)
+                if len(raw) != size:
+                    return 400, {"error": "Incomplete request body"}
+                data = json.loads(raw, object_pairs_hook=unique_json_object)
                 return reserve(db, self.headers.get("Idempotency-Key"), data)
         match = re.fullmatch(r"/bookings/([1-9][0-9]{0,18})", self.path)
         if match and self.command == "DELETE":
