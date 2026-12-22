@@ -94,3 +94,13 @@ class BookingTests(unittest.TestCase):
                     client.close()
         self.assertEqual(self.request(method="GET")[1], [])
         self.assertEqual(self.request(key="blocked")[0], 201)
+
+    def test_ambiguous_request_framing_does_not_write(self):
+        import socket
+        for headers in (b"Content-Length: 2\r\nContent-Length: 2", b"Content-Length: 2\r\nTransfer-Encoding: chunked"):
+            with socket.create_connection(("127.0.0.1", self.port), timeout=5) as client:
+                client.sendall(b"POST /bookings HTTP/1.0\r\nHost: 127.0.0.1:" + str(self.port).encode()
+                               + b"\r\nContent-Type: application/json\r\n" + headers + b"\r\n\r\n{}")
+                self.assertIn(b" 400 ", client.makefile("rb").readline())
+        self.assertEqual(self.request(method="GET")[1], [])
+
