@@ -87,7 +87,10 @@ class Handler(BaseHTTPRequestHandler):
                 return reserve(db, self.headers.get("Idempotency-Key"), data)
         match = re.fullmatch(r"/bookings/([1-9][0-9]{0,18})", self.path)
         if match and self.command == "DELETE":
-            row = db.execute("UPDATE bookings SET cancelled=1 WHERE id=?", match.groups())
+            booking_id = int(match[1])
+            if booking_id >= 2**63:
+                return 404, {"error": "Unknown resource"}
+            row = db.execute("UPDATE bookings SET cancelled=1 WHERE id=?", (booking_id,))
             if row.rowcount:
                 return 200, {"cancelled": True}
         return 404, {"error": "Unknown resource"}
