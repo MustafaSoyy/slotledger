@@ -1,8 +1,6 @@
 # SlotLedger
 
-[![Tests](https://github.com/MustafaSoyy/slotledger/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/MustafaSoyy/slotledger/actions/workflows/test.yml) · [Verified test and coverage report](https://github.com/MustafaSoyy/slotledger/actions/runs/49835679039)
-
-The linked run passed 11 automated tests and the Chrome integration check. Combined statement and branch coverage was 84%; the downloadable `coverage-report` contains XML and detailed HTML results.
+[![Tests](https://github.com/MustafaSoyy/slotledger/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/MustafaSoyy/slotledger/actions/workflows/test.yml)
 
 Can two people book the same lab at once? This local HTTP service makes availability checks and writes one SQLite transaction. The [integration suite](test_ledger.py) races eight clients against one time slot and checks both the HTTP responses and the final schedule.
 
@@ -32,6 +30,10 @@ Run `python studio.py` with Python 3.12+ and open **http://127.0.0.1:8081**. Cre
 Studio uses a separate `studio.db`, salted scrypt password hashes and one-hour HTTP-only sessions. It scopes retry keys to each user and commits ownership in the same transaction as the booking. The shared schedule hides other account names. Use only locally with demo data. There is no TLS, recovery process or rate limiting.
 
 Run `python -m unittest -v` for the API and account suites. The optional [browser check](check_ui.py) requires Google Chrome and Python Playwright. Run `python check_ui.py` to exercise registration, reservation, a conflicting request, cancellation and sign-out against a temporary database.
+
+## Filter the standalone schedule
+
+With the standalone server running, request `GET /bookings?room=Lab&start=10&end=20` to list active reservations overlapping seconds 10 through 19. A reservation ending at 10 or starting at 20 stays outside the result. Omit the room to search all rooms, or omit both times to see the full schedule for one room. Invalid filters return HTTP 400.
 
 ## Standalone API · no accounts
 

@@ -2,6 +2,7 @@
 import json
 import re
 import sqlite3
+from urllib.parse import parse_qs
 from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -55,6 +56,33 @@ def reserve(db, token, data):
     return 201, {"id": row.lastrowid}
 
 
+def list_bookings(db, query):
+    """Filter by overlap with a half-open interval, optionally scoped to one room."""
+    fields = parse_qs(query, keep_blank_values=True, strict_parsing=True, max_num_fields=3)
+    if fields.keys() - {"room", "start", "end"} or any(len(v) != 1 for v in fields.values()):
+        return 400, {"error": "Use room, start and end at most once each"}
+    clauses = ["cancelled=0"]
+    values = []
+    if "room" in fields:
+        room = fields["room"][0]
+        if not valid_name(room):
+            return 400, {"error": "Invalid room"}
+        clauses.append("room=?")
+        values.append(room)
+    if "start" in fields or "end" in fields:
+        bounds = [fields.get(key, [""])[0] for key in ("start", "end")]
+        if not all(re.fullmatch(r"[0-9]{1,19}", value) for value in bounds):
+            return 400, {"error": "Use both start and end in Unix seconds"}
+        start, end = map(int, bounds)
+        if not start < end < 2**63:
+            return 400, {"error": "Invalid interval"}
+        clauses.extend(["start < ?", "end > ?"])
+        values.extend([end, start])
+    sql = "SELECT id,room,start,end FROM bookings WHERE " + " AND ".join(clauses)
+    rows = db.execute(sql + " ORDER BY start,id", values)
+    return 200, [dict(zip(("id", "room", "start", "end"), row)) for row in rows]
+
+
 class Handler(BaseHTTPRequestHandler):
     timeout = 10  # Bound idle reads from local clients.
 
@@ -66,11 +94,10 @@ class Handler(BaseHTTPRequestHandler):
         origin = self.headers.get("Origin")
         if host not in allowed_hosts or (origin is not None and origin != "http://" + host):
             return 403, {"error": "Expected a local request"}
+        path, _, query = self.path.partition("?")
+        if path == "/bookings" and self.command == "GET":
+            return list_bookings(db, query)
         if self.path == "/bookings":
-            if self.command == "GET":
-                rows = db.execute("""SELECT id,room,start,end FROM bookings
-                                     WHERE cancelled=0 ORDER BY start,id""")
-                return 200, [dict(zip(("id", "room", "start", "end"), row)) for row in rows]
             if self.command == "POST":
                 if self.headers.get_content_type() != "application/json":
                     return 415, {"error": "Expected application/json"}

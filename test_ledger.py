@@ -29,6 +29,22 @@ class BookingTests(unittest.TestCase):
         finally:
             client.close()
 
+    def test_room_and_overlap_filters(self):
+        self.request()
+        self.request("b", 20, 30)
+        self.request("c", 12, 18, "Gym")
+        self.assertEqual(self.request(method="GET", suffix="?room=Lab&start=15&end=20"),
+                         (200, [{"id": 1, "room": "Lab", "start": 10, "end": 20}]))
+        self.assertEqual(len(self.request(method="GET", suffix="?start=15&end=21")[1]), 3)
+        self.request(method="DELETE", suffix="/1")
+        self.assertEqual(self.request(method="GET", suffix="?room=Lab&start=10&end=20"), (200, []))
+
+    def test_invalid_filters(self):
+        for query in ("room=", "room=A&room=B", "start=1", "start=9&end=8",
+                      "start=1&end=9223372036854775808", "typo=1"):
+            with self.subTest(query=query):
+                self.assertEqual(self.request(method="GET", suffix="?" + query)[0], 400)
+
     def test_race(self):
         gate = Barrier(8)
 
