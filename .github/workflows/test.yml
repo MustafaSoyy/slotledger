@@ -30,3 +30,23 @@ jobs:
         with:
           name: studio-preview
           path: preview.png
+  container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and wait for Studio
+        run: docker compose up --build --wait --wait-timeout 90
+      - name: Check account persistence across container replacement
+        run: |
+          for action in register login; do
+            curl --fail --silent --show-error -H 'X-Studio: 1' -H 'Content-Type: application/json' \
+              --data '{"name":"demo","password":"test-account-only"}' "http://127.0.0.1:8081/$action"
+            if [ "$action" = register ]; then
+              docker compose up --force-recreate --wait --wait-timeout 90
+            fi
+          done
+      - if: failure()
+        run: docker compose logs
+      - if: always()
+        run: docker compose down --volumes

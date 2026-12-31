@@ -4,6 +4,20 @@
 
 Can two people book the same lab at once? This local HTTP service makes availability checks and writes one SQLite transaction. The [integration suite](test_ledger.py) races eight clients against one time slot and checks both the HTTP responses and the final schedule.
 
+[![SlotLedger reservation dashboard](https://raw.githubusercontent.com/MustafaSoyy/MustafaSoyy/main/booking.png)](studio.html)
+
+## Start with Docker Compose
+
+```sh
+git clone https://github.com/MustafaSoyy/slotledger.git
+cd slotledger
+docker compose up --build --wait
+```
+
+Open **http://127.0.0.1:8081** and create a local demo account. The container runs as an unprivileged user. Studio listens on the host loopback interface and stores its SQLite database in a named volume. Stop it with `docker compose down`. The next launch reuses the same bookings and accounts.
+
+[Container checks](.github/workflows/test.yml) register an account, replace the container and sign back in. The Python instructions below also work without Docker.
+
 ## Try the opening finder
 
 In Studio, reserve Lab-A at 10:00 for an hour. Keep the original start time and choose **Find next opening**. On an otherwise empty schedule the result starts at 11:00. **Use this time** fills the form. Only **Reserve** writes a booking.

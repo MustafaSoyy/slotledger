@@ -143,10 +143,10 @@ class Studio(Handler):
         return 404, {"error": "Booking or route unavailable."}
 
 
-def studio(path="studio.db", port=8081):
+def studio(path="studio.db", port=8081, *, host="127.0.0.1"):
     with closing(sqlite3.connect(path)) as db:
         db.executescript(SCHEMA + TABLES)
-    app = ThreadingHTTPServer(("127.0.0.1", port), Studio)
+    app = ThreadingHTTPServer((host, port), Studio)
     app.database = path
     return app
 
