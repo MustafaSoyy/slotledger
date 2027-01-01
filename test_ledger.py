@@ -45,15 +45,33 @@ class BookingTests(unittest.TestCase):
             with self.subTest(query=query):
                 self.assertEqual(self.request(method="GET", suffix="?" + query)[0], 400)
 
-    def test_race(self):
-        gate = Barrier(8)
+    def simultaneous_requests(self, keys):
+        gate = Barrier(len(keys), timeout=10)
 
-        def attempt(i):
+        def attempt(key):
             gate.wait()
-            return self.request(str(i))[0]
+            return self.request(key)
 
-        with ThreadPoolExecutor(8) as pool:
-            self.assertEqual(sorted(pool.map(attempt, range(8))), [201] + [409] * 7)
+        with ThreadPoolExecutor(len(keys)) as pool:
+            return list(pool.map(attempt, keys))
+
+    def test_race(self):
+        results = self.simultaneous_requests([str(i) for i in range(8)])
+        self.assertEqual(sorted(status for status, _ in results), [201] + [409] * 7)
+        self.assertEqual(len(self.request(method="GET")[1]), 1)
+
+    def test_concurrent_retries_return_one_booking_id(self):
+        results = self.simultaneous_requests(["retry"] * 8)
+        self.assertCountEqual(results, [(201, {"id": 1})] + [(200, {"id": 1})] * 7)
+        self.assertEqual(self.request(method="GET"),
+                         (200, [{"id": 1, "room": "Lab", "start": 10, "end": 20}]))
+
+    def test_conflict_does_not_consume_key(self):
+        self.assertEqual(self.request("first")[0], 201)
+        self.assertEqual(self.request("second")[0], 409)
+        self.assertEqual(self.request(method="DELETE", suffix="/1")[0], 200)
+        self.assertEqual(self.request("second"), (201, {"id": 2}))
+        self.assertEqual(self.request("second"), (200, {"id": 2}))
         self.assertEqual(len(self.request(method="GET")[1]), 1)
 
     def test_retry(self):
