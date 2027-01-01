@@ -63,6 +63,19 @@ curl -X DELETE http://127.0.0.1:8080/bookings/1
 
 On a fresh database the first request returns 201 and `{"id":1}`. Before deleting, repeat it for 200 or change only the key for 409. GET lists active bookings sorted by start time. DELETE releases the slot but keeps the original key bound to its ID. Use a new key to rebook.
 
+## What happens when eight requests arrive together?
+
+Run `python -m unittest -v test_ledger` with Python 3 from the repository root. Each test starts a local HTTP server with a fresh SQLite database.
+
+| Same room and time | Expected HTTP responses | Active bookings |
+| --- | --- | --- |
+| Eight different keys | One 201 Created, seven 409 Conflict | 1 |
+| Eight copies of one key and payload | One 201 Created, seven 200 OK with the same ID | 1 |
+
+A lost response can make a client retry a successful request. Checking the key before testing for overlap lets that client recover its booking ID. A different client competing for the same slot gets a conflict. A failed attempt can reuse its key once the slot becomes free.
+
+[Integration tests](test_ledger.py) · [Transaction implementation](ledger.py)
+
 ## Design decisions
 
 - Room names and keys accept 1–64 ASCII letters, digits, underscores or hyphens. Times are nonnegative integer Unix seconds. The end is exclusive so adjacent bookings are valid.
