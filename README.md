@@ -94,3 +94,9 @@ Request `GET /bookings?room=Lab&limit=50`. The response has an `items` array and
 The cursor orders records by start time and ID, so equal times in different rooms are stable even if the boundary booking is cancelled. Each page reads live data. New entries before a cursor will only appear after restarting the scan.
 
 Run `python benchmark_pages.py` for a 50,000-record synthetic read workload. One local run (nine samples, in-memory SQLite) took 95.6 ms median to materialize all rows, 0.049 ms for the first 50 and 0.053 ms for a page halfway through. These measurements exclude HTTP and serialization and compare different amounts of work.
+
+## Concurrent HTTP workload
+
+Run `python benchmark_concurrency.py` with Python 3. The benchmark starts a temporary loopback server and runs 20 bursts of eight requests against a disposable SQLite file. Ten bursts use competing keys, ten repeat a single key. The script verifies status counts and the shared booking ID, then prints median and maximum request duration for each scenario. Server access logs go to stderr.
+
+On one local Python 3.12 run the default accept queue produced a maximum of 1,037 ms. With the queue set to 32, three runs completed 480 requests with a highest observed duration of 83.41 ms. Scheduling and hardware affect these numbers. The queue buffers incoming connections and does not parallelize SQLite writes.

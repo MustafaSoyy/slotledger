@@ -164,10 +164,15 @@ class Handler(BaseHTTPRequestHandler):
     do_GET = do_POST = do_DELETE = respond
 
 
+class BookingServer(ThreadingHTTPServer):
+    # Accept an eight-client burst without overflowing the small default queue.
+    request_queue_size = 32
+
+
 def server(path="ledger.db", port=8080):
     with closing(sqlite3.connect(path)) as db:
         db.executescript(SCHEMA)
-    httpd = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    httpd = BookingServer(("127.0.0.1", port), Handler)
     httpd.database = path
     return httpd
 
