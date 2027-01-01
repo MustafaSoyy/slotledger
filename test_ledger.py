@@ -39,6 +39,28 @@ class BookingTests(unittest.TestCase):
         self.request(method="DELETE", suffix="/1")
         self.assertEqual(self.request(method="GET", suffix="?room=Lab&start=10&end=20"), (200, []))
 
+    def test_cursor_across_ties_and_cancelled_boundary(self):
+        for room in ("A", "B", "C"):
+            self.assertEqual(self.request(room, room=room)[0], 201)
+        self.request("later", 30, 40)
+        def page(params):
+            status, data = self.request(method="GET", suffix="?start=10&end=25&limit=2"+params)
+            self.assertEqual(status, 200)
+            return data
+        first = page("")
+        self.assertEqual([x["id"] for x in first["items"]], [1, 2])
+        self.assertEqual(first["next"], "10:2")
+        self.request(method="DELETE", suffix="/2")
+        last = page("&after="+first["next"])
+        self.assertEqual([x["id"] for x in last["items"]], [3])
+        self.assertIsNone(last["next"])
+
+    def test_invalid_page(self):
+        for query in ("limit=0", "limit=101", "limit=1&limit=1", "after=0:1",
+                      "limit=1&after=bad", "limit=1&after=0:9223372036854775808"):
+            with self.subTest(query=query):
+                self.assertEqual(self.request(method="GET", suffix="?"+query)[0], 400)
+
     def test_invalid_filters(self):
         for query in ("room=", "room=A&room=B", "start=1", "start=9&end=8",
                       "start=1&end=9223372036854775808", "typo=1"):

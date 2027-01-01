@@ -81,8 +81,16 @@ A lost response can make a client retry a successful request. Checking the key b
 - Room names and keys accept 1–64 ASCII letters, digits, underscores or hyphens. Times are nonnegative integer Unix seconds. The end is exclusive so adjacent bookings are valid.
 - BEGIN IMMEDIATE serializes writers before checking overlaps. An index covers active intervals. This trades write throughput for a simple invariant on a single machine.
 - Only successful reservations consume keys. A reused key with a different payload returns 409. Storage failures return 503.
-- Standalone API only. No accounts or authorization. Anyone with access can cancel a booking. The database retains cancelled records and GET is unpaginated.
+- Standalone API only. No accounts or authorization. Anyone with access can cancel a booking. The database retains cancelled records and GET returns all active records unless a limit is supplied.
 
 ## Architecture
 
 [Read the architecture, design trade-offs and verification scenarios](docs/ARCHITECTURE.md).
+
+## Paging the standalone API
+
+Request `GET /bookings?room=Lab&limit=50`. The response has an `items` array and a `next` cursor. Keep the same filters and pass the returned cursor as `after` on the next request, for example `?room=Lab&limit=50&after=1800000000:17`. Stop when `next` is null. Valid page sizes are 1–100. Without a limit the original list response is unchanged.
+
+The cursor orders records by start time and ID, so equal times in different rooms are stable even if the boundary booking is cancelled. Each page reads live data. New entries before a cursor will only appear after restarting the scan.
+
+Run `python benchmark_pages.py` for a 50,000-record synthetic read workload. One local run (nine samples, in-memory SQLite) took 95.6 ms median to materialize all rows, 0.049 ms for the first 50 and 0.053 ms for a page halfway through. These measurements exclude HTTP and serialization and compare different amounts of work.

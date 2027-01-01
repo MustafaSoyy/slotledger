@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS bookings (
     end INTEGER NOT NULL CHECK(end > start),
     cancelled INTEGER NOT NULL DEFAULT 0
 );
+CREATE INDEX IF NOT EXISTS active_page ON bookings(start,id) WHERE cancelled=0;
 CREATE INDEX IF NOT EXISTS active ON bookings(room, start, end) WHERE cancelled=0;
 """
 
@@ -58,9 +59,9 @@ def reserve(db, token, data):
 
 def list_bookings(db, query):
     """Filter by overlap with a half-open interval, optionally scoped to one room."""
-    fields = parse_qs(query, keep_blank_values=True, strict_parsing=True, max_num_fields=3)
-    if fields.keys() - {"room", "start", "end"} or any(len(v) != 1 for v in fields.values()):
-        return 400, {"error": "Use room, start and end at most once each"}
+    fields = parse_qs(query, keep_blank_values=True, strict_parsing=True, max_num_fields=5)
+    if fields.keys() - {"room", "start", "end", "limit", "after"} or any(len(v) != 1 for v in fields.values()):
+        return 400, {"error": "Use room, start, end, limit and after at most once each"}
     clauses = ["cancelled=0"]
     values = []
     if "room" in fields:
@@ -78,9 +79,32 @@ def list_bookings(db, query):
             return 400, {"error": "Invalid interval"}
         clauses.extend(["start < ?", "end > ?"])
         values.extend([end, start])
+    limit = fields.get("limit", [None])[0]
+    if limit is not None and (not re.fullmatch("[1-9][0-9]{0,2}", limit) or int(limit) > 100):
+        return 400, {"error": "limit must be 1 to 100"}
+    if "after" in fields:
+        cursor = fields["after"][0]
+        if limit is None or not re.fullmatch(r"[0-9]{1,19}:[1-9][0-9]{0,18}", cursor):
+            return 400, {"error": "Use after=start:id together with limit"}
+        pair = tuple(map(int, cursor.split(":")))
+        if max(pair) >= 2**63:
+            return 400, {"error": "Cursor out of range"}
+        clauses.append("(start,id) > (?,?)")
+        values.extend(pair)
     sql = "SELECT id,room,start,end FROM bookings WHERE " + " AND ".join(clauses)
-    rows = db.execute(sql + " ORDER BY start,id", values)
-    return 200, [dict(zip(("id", "room", "start", "end"), row)) for row in rows]
+    sql += " ORDER BY start,id"
+    if limit is not None:
+        sql += " LIMIT ?"
+        values.append(int(limit) + 1)
+    records = [dict(zip(("id", "room", "start", "end"), row))
+               for row in db.execute(sql, values)]
+    if limit is None:
+        return 200, records
+    cursor = None
+    if len(records) > int(limit):
+        records.pop()
+        cursor = f"{records[-1]['start']}:{records[-1]['id']}"
+    return 200, {"items": records, "next": cursor}
 
 
 class Handler(BaseHTTPRequestHandler):
