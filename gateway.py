@@ -106,3 +106,10 @@ def cancel(booking_id: int, access: str = Depends(role)):
                           (booking_id,)).rowcount:
             raise HTTPException(404, "Booking unavailable")
     return {"cancelled": True}
+
+
+@app.get("/admin", include_in_schema=False)
+def dashboard():
+    from pathlib import Path
+    from fastapi.responses import FileResponse
+    return FileResponse(Path(__file__).with_name("admin.html"), media_type="text/html")

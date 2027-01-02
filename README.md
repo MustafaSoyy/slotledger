@@ -134,3 +134,7 @@ Install matching PostgreSQL client tools. Set PGHOST, PGDATABASE and PGUSER in a
 The job snapshots public.slots, checks the archive catalog and publishes a private timestamped file. Monitor disk space and apply your retention policy. Restore into an empty database using `pg_restore --exit-on-error -d restored FILE.dump`. CI checks the restored record count. No production schedule is installed by cloning the project.
 
 [Contribution guide](CONTRIBUTING.md) · [Reporting concerns](SECURITY.md) · [Changes](CHANGELOG.md)
+
+## Operations panel
+
+[Try a browser simulation](https://mustafasoyy.github.io/slot-demo/) with disposable sample data. For the database-backed version open http://127.0.0.1:8090/admin after launching the FastAPI service. Connect with a member key to create and retry reservations, or an administrator key to cancel. The simulator illustrates sequential outcomes. Use verify_gateway.py for real concurrent database checks.

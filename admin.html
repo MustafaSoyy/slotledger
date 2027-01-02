@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  />
+  <title>SlotLedger · Operations</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 5vh auto;
+      max-width: 940px;
+      background: #f5f6fa;
+      color: #122540;
+      padding: 18px;
+      font: 16px/1.6 system-ui;
+    }
+    small {
+      font-weight: 700;
+      letter-spacing: 2px;
+      color: #006b66;
+    }
+    h1 {
+      font-size: clamp(32px, 5vw, 50px);
+      margin: 0;
+      letter-spacing: -2px;
+    }
+    form,
+    article,
+    header,
+    section {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      justify-content: space-between;
+      align-items: center;
+    }
+    form,
+    article {
+      background: white;
+      padding: 20px;
+      border-radius: 16px;
+      margin: 12px 0;
+      border: 1px solid #dbe5ed;
+    }
+    button,
+    input,
+    select {
+      font: inherit;
+      border: 1px solid #d2dae4;
+      border-radius: 10px;
+      padding: 10px;
+      background: white;
+      color: inherit;
+      max-width: 100%;
+      min-width: 0;
+    }
+    button {
+      cursor: pointer;
+      font-weight: 600;
+    }
+    button:hover {
+      border-color: teal;
+    }
+    button:disabled {
+      opacity: 0.6;
+    }
+    label {
+      font-weight: 600;
+      min-width: 0;
+      flex: 1 1 160px;
+    }
+    input,
+    select {
+      display: block;
+      width: 100%;
+      font-weight: 400;
+    }
+    form {
+      align-items: end;
+    }
+    form button {
+      background: #006b66;
+      color: white;
+    }
+    output {
+      display: block;
+      background: #142844;
+      color: white;
+      border-radius: 12px;
+      padding: 16px;
+      margin: 15px 0;
+    }
+    article b {
+      overflow-wrap: anywhere;
+    }
+    [hidden] {
+      display: none !important;
+    }
+    a {
+      color: #006b66;
+    }
+  </style>
+  <header>
+    <small>SLOTLEDGER / OPERATIONS</small
+    ><a href="https://github.com/MustafaSoyy/slotledger">Source ↗</a>
+  </header>
+  <h1>Room reservations</h1>
+  <p id="mode">
+    Browser simulation · Sample records only. Reload to reset. No server
+    requests.
+  </p>
+  <form id="auth" hidden>
+    <label
+      >API key<input
+        id="key"
+        type="password"
+        required
+        autocomplete="off" /></label
+    ><button>Connect</button>
+  </form>
+  <form id="create">
+    <label
+      >Room<select id="room">
+        <option>Lab-A</option>
+        <option>Lab-B</option>
+      </select></label
+    >
+    <label
+      >Local start<input
+        type="datetime-local"
+        required
+        id="start"
+        min="2020-01-01T00:00"
+        max="2099-01-01T00:00"
+    /></label>
+    <label
+      >Minutes<select id="minutes">
+        <option>30</option>
+        <option>60</option>
+        <option>90</option>
+      </select></label
+    ><button>Reserve</button>
+  </form>
+  <section>
+    <button id="retry" disabled>Retry same request</button
+    ><button id="refresh">Refresh schedule</button>
+  </section>
+  <output id="status" aria-live="polite"
+    >Try a reservation, retry it, then reserve the same time with a new
+    request.</output
+  >
+  <h2>Active bookings</h2>
+  <div id="items"></div>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const live =
+      location.pathname === "/admin" &&
+      ["127.0.0.1", "localhost"].includes(location.hostname);
+    let rows = [],
+      historyKeys = new Map(),
+      seq = 0,
+      last = null,
+      token = "";
+    if (live) {
+      $("auth").hidden = false;
+      $("mode").textContent =
+        "Local PostgreSQL · Connect with the admin key to cancel bookings. Default view shows the first 100 active records.";
+    }
+    const date = new Date();
+    date.setHours(10, 0, 0, 0);
+    date.setDate(date.getDate() + 1);
+    $("start").value = new Date(+date - date.getTimezoneOffset() * 60000)
+      .toISOString()
+      .slice(0, 16);
+    function simulate(method, id, body, request) {
+      if (method === "GET") return [200, rows];
+      if (method === "DELETE") {
+        rows = rows.filter((x) => x.id !== id);
+        return [200, { cancelled: true }];
+      }
+      if (historyKeys.has(request)) {
+        const found = rows.find((x) => x.id === historyKeys.get(request));
+        return found
+          ? [200, found]
+          : [409, { detail: "Request key unavailable" }];
+      }
+      if (
+        rows.some(
+          (x) =>
+            x.room === body.room && body.start < x.end && x.start < body.end,
+        )
+      )
+        return [409, { detail: "Slot occupied" }];
+      const row = { ...body, id: ++seq };
+      rows.push(row);
+      historyKeys.set(request, row.id);
+      return [201, row];
+    }
+    async function call(method, id, body, request) {
+      if (!live) return simulate(method, id, body, request);
+      const headers = {
+        "X-API-Key": token,
+        "Content-Type": "application/json",
+      };
+      if (request) headers["Idempotency-Key"] = request;
+      const res = await fetch("/bookings" + (id ? "/" + id : ""), {
+        method,
+        headers,
+        body: JSON.stringify(body),
+        cache: "no-store",
+      });
+      return [res.status, await res.json()];
+    }
+    function label(t) {
+      return new Date(t * 1000).toLocaleString(undefined, {
+        dateStyle: "medium",
+        timeStyle: "short",
+      });
+    }
+    async function update(method = "GET", id, body, request) {
+      try {
+        const [code, r] = await call(method, id, body, request);
+        $("status").textContent =
+          code +
+          " · " +
+          (code >= 400
+            ? typeof r.detail === "string"
+              ? r.detail
+              : "Check request fields"
+            : method === "POST"
+              ? (code === 201 ? "Reserved #" : "Replayed #") + r.id
+              : method === "DELETE"
+                ? "Cancelled #" + id
+                : "Schedule refreshed");
+        if (code >= 400) return;
+        const [result, list] = method === "GET" ? [code, r] : await call("GET");
+        if (result !== 200) throw Error();
+        $("items").replaceChildren();
+        if (!list.length) $("items").textContent = "No active bookings.";
+        for (const row of list) {
+          const card = document.createElement("article"),
+            title = document.createElement("b"),
+            button = document.createElement("button");
+          title.textContent = "#" + row.id + " · " + row.room;
+          button.textContent = "Cancel";
+          button.onclick = () => {
+            if (confirm("Cancel booking #" + row.id + "?"))
+              update("DELETE", row.id);
+          };
+          card.append(title, label(row.start) + " – " + label(row.end), button);
+          $("items").append(card);
+        }
+      } catch {
+        $("status").textContent =
+          "Request failed. Refresh to verify the schedule before retrying.";
+      }
+    }
+    $("auth").onsubmit = (e) => {
+      e.preventDefault();
+      token = $("key").value;
+      $("key").value = "";
+      $("items").replaceChildren();
+      update();
+    };
+    $("create").onsubmit = (e) => {
+      e.preventDefault();
+      const start = Date.parse($("start").value) / 1000;
+      last = [
+        "POST",
+        null,
+        {
+          room: $("room").value,
+          start,
+          end: start + Number($("minutes").value) * 60,
+        },
+        crypto.randomUUID(),
+      ];
+      $("retry").disabled = false;
+      update(...last);
+    };
+    $("retry").onclick = () => update(...last);
+    $("refresh").onclick = () => update();
+  </script>
+</html>
