@@ -108,3 +108,29 @@ Run `python benchmark_pages.py` for a 50,000-record synthetic read workload. One
 Run `python benchmark_concurrency.py` with Python 3. The benchmark starts a temporary loopback server and runs 20 bursts of eight requests against a disposable SQLite file. Ten bursts use competing keys, ten repeat a single key. The script verifies status counts and the shared booking ID, then prints median and maximum request duration for each scenario. Server access logs go to stderr.
 
 On one local Python 3.12 run the default accept queue produced a maximum of 1,037 ms. With the queue set to 32, three runs completed 480 requests with a highest observed duration of 83.41 ms. Scheduling and hardware affect these numbers. The queue buffers incoming connections and does not parallelize SQLite writes.
+
+## FastAPI and PostgreSQL
+
+Use a dedicated empty PostgreSQL database with default READ COMMITTED isolation. This optional service is separate from Studio and does not migrate SQLite records. All writers must use this gateway. A transaction locks the request key first, then the room. Concurrent retries replay the original ID. Cancelled keys remain reserved.
+
+```sh
+python -m pip install -r requirements-api.txt
+export DATABASE_URL=postgresql://127.0.0.1/slotledger
+export MEMBER_KEY=$(openssl rand -hex 32)
+export ADMIN_KEY=$(openssl rand -hex 32)
+uvicorn gateway:app --host 127.0.0.1 --port 8090
+```
+
+Open [Swagger UI](http://127.0.0.1:8090/docs). Authorize using the member key to create and list bookings or the admin key to also cancel them. Use a fresh Idempotency-Key for each new request. The list shows 100 active records at a time, with the last ID as the next after parameter. These are shared demo roles with a global key space. Keep the demo local. Run `python verify_gateway.py` against a disposable database only.
+
+### Scheduled snapshots
+
+Install matching PostgreSQL client tools. Set PGHOST, PGDATABASE and PGUSER in a private cron environment and use a protected .pgpass. Add the following entry with absolute paths adjusted for your host.
+
+```cron
+15 2 * * * BACKUP_DIR=/srv/private/slots /usr/bin/python3 /srv/slotledger/backup.py
+```
+
+The job snapshots public.slots, checks the archive catalog and publishes a private timestamped file. Monitor disk space and apply your retention policy. Restore into an empty database using `pg_restore --exit-on-error -d restored FILE.dump`. CI checks the restored record count. No production schedule is installed by cloning the project.
+
+[Contribution guide](CONTRIBUTING.md) · [Reporting concerns](SECURITY.md) · [Changes](CHANGELOG.md)

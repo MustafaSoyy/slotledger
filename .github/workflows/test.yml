@@ -50,3 +50,49 @@ jobs:
         run: docker compose logs
       - if: always()
         run: docker compose down --volumes
+  postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements-api.txt
+      - name: Race clients and verify permissions
+        env:
+          DATABASE_URL: postgresql://postgres:ci-only@127.0.0.1/postgres
+        run: |
+          export MEMBER_KEY=$(openssl rand -hex 32) ADMIN_KEY=$(openssl rand -hex 32)
+          python verify_gateway.py
+      - name: Verify backup by restoring to a disposable database
+        run: |
+          docker exec ${{ job.services.postgres.id }} createdb -U postgres restored
+          export PGHOST=127.0.0.1 PGUSER=postgres PGPASSWORD=ci-only PGDATABASE=postgres BACKUP_DIR="$RUNNER_TEMP/snapshots"
+          export PATH="/usr/lib/postgresql/16/bin:$PATH"
+          dump=$(python backup.py)
+          pg_restore --exit-on-error -d restored "$dump"
+          test "$(psql -d restored -Atc 'SELECT count(*) FROM slots')" = 2
+  release:
+    needs: [test, container, postgres]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view v1.0.0 >/dev/null 2>&1; then
+            gh release create v1.0.0 --target "$GITHUB_SHA" --title "SlotLedger 1.0.0" --notes-file CHANGELOG.md
+          fi
