@@ -88,6 +88,27 @@ class BookingTests(unittest.TestCase):
         self.assertEqual(self.request(method="GET"),
                          (200, [{"id": 1, "room": "Lab", "start": 10, "end": 20}]))
 
+    def test_same_key_cannot_book_two_different_rooms_concurrently(self):
+        # Different rooms rule out a time conflict. Only the shared key can conflict.
+        gate = Barrier(2, timeout=10)
+
+        def book(room):
+            gate.wait()
+            return self.request("shared", room=room)
+
+        rooms = ["Lab", "Gym"]
+        with ThreadPoolExecutor(2) as pool:
+            results = dict(zip(rooms, pool.map(book, rooms)))
+
+        self.assertCountEqual([status for status, _ in results.values()], [201, 409])
+        winner = next(room for room, (status, _) in results.items() if status == 201)
+        loser = next(room for room in rooms if room != winner)
+        receipt = results[winner][1]
+        self.assertEqual(self.request("shared", room=winner), (200, receipt))
+        self.assertEqual(self.request("shared", room=loser)[0], 409)
+        self.assertEqual(self.request(method="GET"),
+                         (200, [{"id": receipt["id"], "room": winner, "start": 10, "end": 20}]))
+
     def test_conflict_does_not_consume_key(self):
         self.assertEqual(self.request("first")[0], 201)
         self.assertEqual(self.request("second")[0], 409)
