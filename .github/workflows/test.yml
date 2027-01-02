@@ -61,7 +61,7 @@ jobs:
         ports:
           - 5432:5432
         options: >-
-          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -78,9 +78,13 @@ jobs:
         run: |
           docker exec ${{ job.services.postgres.id }} createdb -U postgres restored
           export PGHOST=127.0.0.1 PGUSER=postgres PGPASSWORD=ci-only PGDATABASE=postgres BACKUP_DIR="$RUNNER_TEMP/snapshots"
-          export PATH="/usr/lib/postgresql/16/bin:$PATH"
+          mkdir -p "$RUNNER_TEMP/bin"
+          echo '#!/bin/sh' > "$RUNNER_TEMP/bin/pg_dump"
+          echo 'exec docker exec ${{ job.services.postgres.id }} pg_dump -U postgres "$@" postgres' >> "$RUNNER_TEMP/bin/pg_dump"
+          chmod +x "$RUNNER_TEMP/bin/pg_dump"
+          export PATH="$RUNNER_TEMP/bin:$PATH"
           dump=$(python backup.py)
-          pg_restore --exit-on-error -d restored "$dump"
+          docker exec -i ${{ job.services.postgres.id }} pg_restore -U postgres --exit-on-error -d restored < "$dump"
           test "$(psql -d restored -Atc 'SELECT count(*) FROM slots')" = 2
   release:
     needs: [test, container, postgres]
