@@ -74,7 +74,15 @@ Run `python -m unittest -v test_ledger` with Python 3 from the repository root. 
 
 A lost response can make a client retry a successful request. Checking the key before testing for overlap lets that client recover its booking ID. A different client competing for the same slot gets a conflict. A failed attempt can reuse its key once the slot becomes free.
 
-[Integration tests](test_ledger.py) · [Transaction implementation](ledger.py)
+### What if two rooms share one key?
+
+[This regression test](test_ledger.py#L91-L109) starts two requests together for different rooms. Both rooms are free, so an overlap check alone would allow both bookings. The shared key must allow exactly one. Either room can win. Retrying the winner must return its original ID, while retrying the other room must still return 409. A final GET checks which room was actually stored.
+
+```sh
+python -m unittest -v test_ledger.BookingTests.test_same_key_cannot_book_two_different_rooms_concurrently
+```
+
+[Integration tests](test_ledger.py) · [Transaction implementation](ledger.py#L37-L57)
 
 ## Design decisions
 
